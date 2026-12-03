@@ -10,11 +10,41 @@ strings are hard-coded in the pipeline.
 
 import json
 import os
+import tempfile
 from functools import lru_cache
 from pathlib import Path
 
 CONFIG_DIR = Path(__file__).parent / "config"
 PROFILES_DIR = CONFIG_DIR / "profiles"
+
+def atomic_write_text(path, text: str, encoding: str = "utf-8") -> None:
+    """Write text via a sibling temp file + os.replace.
+
+    A crash mid-write would otherwise leave a truncated feed.xml or citations
+    file (the dedup history). os.replace is atomic within a filesystem, so a
+    reader sees either the old file or the new one.
+    """
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(dir=str(path.parent), prefix=f".{path.name}.", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding=encoding) as f:
+            f.write(text)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp_name, path)
+    except BaseException:
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass
+        raise
+
+
+def atomic_write_json(path, data, **dump_kwargs) -> None:
+    """json.dump to path atomically (indent=2 by default)."""
+    dump_kwargs.setdefault("indent", 2)
+    atomic_write_text(path, json.dumps(data, **dump_kwargs))
 
 
 @lru_cache(maxsize=1)
@@ -172,6 +202,8 @@ def message_text(response) -> str:
     Reasoning-capable models (e.g. claude-sonnet-5) may lead with a
     ThinkingBlock, so response.content[0] is not guaranteed to be a text block.
     Join every text block instead of indexing, which crashes on non-text leads.
+    A refusal is a 200 with no text block: this returns "" and every caller
+    treats "" as a failure (fallback scores, raw script), never as an answer.
     """
     return "".join(block.text for block in response.content if block.type == "text")
 

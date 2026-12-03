@@ -147,6 +147,8 @@ def test_parse_json_object_rejects_non_objects():
 
 
 # ── 4a. Feed-supplied URLs can't reach private addresses ──────────────────
+# The guard is sources.get_public (from #6), covered hop-by-hop in
+# test_sources.py; here only that body fetches go through it.
 
 @pytest.mark.parametrize("url", [
     "http://127.0.0.1/admin", "http://127.1/", "http://localhost:8080/",
@@ -154,32 +156,13 @@ def test_parse_json_object_rejects_non_objects():
     "file:///etc/passwd", "http://user:pw@example.com/", "http://printer.local/",
 ])
 def test_non_public_urls_are_refused(url, monkeypatch):
-    monkeypatch.setattr(pg.requests, "get", lambda *a, **k: pytest.fail("must not fetch"))
+    monkeypatch.setattr(pg.sources.requests, "get", lambda *a, **k: pytest.fail("must not fetch"))
     assert pg._fetch_article_body(url) == ""
 
 
-def test_public_name_resolving_privately_is_refused(monkeypatch):
-    monkeypatch.setattr(pg.socket, "getaddrinfo",
-                        lambda *a, **k: [(None, None, None, None, ("10.1.2.3", 0))])
-    monkeypatch.setattr(pg.requests, "get", lambda *a, **k: pytest.fail("must not fetch"))
-    assert pg._fetch_article_body("https://innocent.example/a") == ""
-
-
-def test_redirect_into_a_private_address_is_refused(monkeypatch):
-    monkeypatch.setattr(pg.socket, "getaddrinfo",
-                        lambda *a, **k: [(None, None, None, None, ("93.184.216.34", 0))])
-    hop = MagicMock(is_redirect=True, headers={"location": "http://127.0.0.1/secret"})
-    calls = []
-    monkeypatch.setattr(pg.requests, "get", lambda url, **k: calls.append(url) or hop)
-    assert pg._get_public("https://public.example/a", timeout=1) is None
-    assert calls == ["https://public.example/a"]  # the private hop was never requested
-
-
 def test_public_url_is_fetched(monkeypatch):
-    monkeypatch.setattr(pg.socket, "getaddrinfo",
-                        lambda *a, **k: [(None, None, None, None, ("93.184.216.34", 0))])
-    page = MagicMock(is_redirect=False, text="<p>" + "Real article text. " * 40 + "</p>")
-    monkeypatch.setattr(pg.requests, "get", lambda url, **k: page)
+    page = MagicMock(text="<p>" + "Real article text. " * 40 + "</p>")
+    monkeypatch.setattr(pg.sources, "get_public", lambda url, **k: page)
     assert pg._fetch_article_body("https://public.example/a").startswith("Real article text.")
 
 

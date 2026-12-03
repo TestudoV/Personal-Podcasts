@@ -23,11 +23,9 @@ and RSS emission are ports of that show's proven code.
 
 import argparse
 import glob
-import ipaddress
 import json
 import os
 import re
-import socket
 import sys
 import tempfile
 import time
@@ -36,9 +34,7 @@ import zlib
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from string import Template
-from urllib.parse import urljoin, urlparse
 
-import requests
 
 from config_loader import (
     load_podcast_profile,
@@ -50,6 +46,8 @@ from config_loader import (
     message_text,
     HAIKU_MODEL,
     small_call_params,
+    atomic_write_json,
+    atomic_write_text,
 )
 import trace as trace_mod
 import sources
@@ -230,6 +228,15 @@ def _log_claude_usage(service: str, response) -> None:
     _log_api_call(service, "output_tokens", getattr(usage, "output_tokens", "?"))
 
 
+def _cdata_safe(text: str) -> str:
+    """Split any "]]>" so show notes cannot close their CDATA section early.
+
+    Descriptions quote third-party headlines; one "]]>" makes the whole feed
+    unparseable for every podcast app.
+    """
+    return (text or "").replace("]]>", "]]]]><![CDATA[>")
+
+
 def get_anthropic_client():
     api_key = os.getenv("ANTHROPIC_API_KEY")
     return Anthropic(api_key=api_key) if api_key else None
@@ -290,69 +297,13 @@ _TAG_RE = re.compile(r'<(script|style)[^>]*>.*?</\1>', re.DOTALL | re.IGNORECASE
 _HTML_RE = re.compile(r'<[^>]+>')
 
 
-MAX_REDIRECTS = 5
-
-
-def _public_http_url(url) -> bool:
-    """True for an http(s) URL whose literal host is not loopback/private/link-local."""
-    try:
-        parts = urlparse((url or "").strip())
-        host = (parts.hostname or "").rstrip(".")
-    except ValueError:
-        return False
-    if parts.scheme not in ("http", "https") or not host or parts.username or parts.password:
-        return False
-    if host == "localhost" or host.endswith((".localhost", ".local", ".internal")):
-        return False
-    try:
-        address = ipaddress.ip_address(host)
-    except ValueError:
-        address = None
-        if re.fullmatch(r"[0-9a-fx.]+", host):  # inet_aton forms such as 127.1
-            try:
-                address = ipaddress.ip_address(socket.inet_aton(host))
-            except OSError:
-                pass
-    return address is None or address.is_global
-
-
-def _resolves_public(host: str) -> bool:
-    """True if every address host resolves to is global. Fails closed."""
-    try:
-        infos = socket.getaddrinfo(host, None, proto=socket.IPPROTO_TCP)
-        addresses = {ipaddress.ip_address(info[4][0].split("%")[0]) for info in infos}
-    except (OSError, UnicodeError, ValueError):
-        return False
-    return bool(addresses) and all(a.is_global for a in addresses)
-
-
-def _get_public(url: str, **kwargs):
-    """requests.get for a feed-supplied URL, or None if any hop is not public.
-
-    Feed links are third-party input and the runner holds API keys, so every hop
-    (redirects followed by hand) must be http(s) and resolve only to global
-    addresses before it is requested. Ported from curated-podcast-generator.
-    """
-    # ponytail: resolve-and-check, not resolve-and-pin. requests resolves again,
-    # so a DNS answer that changes between the two lookups still gets through.
-    for _ in range(MAX_REDIRECTS + 1):
-        if not _public_http_url(url) or not _resolves_public(urlparse(url).hostname):
-            return None
-        resp = requests.get(url, allow_redirects=False, **kwargs)
-        if not resp.is_redirect:
-            return resp
-        url = urljoin(url, resp.headers["location"])
-        resp.close()
-    return None
-
-
 def _fetch_article_body(url):
     """Fetch an article URL and reduce it to readable text. '' on any failure."""
     try:
-        resp = _get_public(url, timeout=15, headers={
+        resp = sources.get_public(url, timeout=15, headers={
             "User-Agent": "PersonalPodcastCreator/1.0 (personal use)"})
         if resp is None:
-            print(f"  ⚠️  body fetch refused for non-public URL {url[:60]}")
+            print(f"  ⚠️  body fetch skipped (not a public URL, too large or too slow): {url[:60]}")
             return ""
         resp.raise_for_status()
         text = _TAG_RE.sub(' ', resp.text)
@@ -678,8 +629,7 @@ def write_citations_file(profile, articles, script, date_str):
         },
     }
     path = pdir / f"citations_{date_str}.json"
-    with open(path, "w", encoding="utf-8") as f:
-        json.dump(data, f, indent=2, ensure_ascii=False)
+    atomic_write_json(path, data, ensure_ascii=False)
     print(f"📋 Saved citations: {path}")
     return str(path)
 
@@ -1125,8 +1075,7 @@ def generate_audio_from_script(script, output_filename, profile):
         chapters_filename = str(Path(output_filename).with_name(
             Path(output_filename).name.replace('podcast_audio_', 'podcast_chapters_').replace('.mp3', '.json')
         ))
-        with open(chapters_filename, 'w', encoding='utf-8') as f:
-            json.dump(chapters_data, f, indent=2)
+        atomic_write_json(chapters_filename, chapters_data)
         print(f"📑 Saved chapters: {chapters_filename}")
 
         duration_minutes = len(combined) / 1000 / 60
@@ -1276,14 +1225,12 @@ def generate_episode_transcript(profile, script_filename, date_str):
 
         html = script_to_friendly_transcript(
             script_content, title=f"{profile['title']} — {date_str}")
-        with open(html_filename, 'w', encoding='utf-8') as f:
-            f.write(html)
+        atomic_write_text(html_filename, html)
         print(f"📄 Saved HTML transcript to: {html_filename}")
 
         vtt = script_to_vtt_transcript(script_content)
         if vtt:
-            with open(vtt_filename, 'w', encoding='utf-8') as f:
-                f.write(vtt)
+            atomic_write_text(vtt_filename, vtt)
             print(f"📄 Saved VTT transcript to: {vtt_filename}")
 
         return html_filename
@@ -1412,8 +1359,8 @@ def generate_show_rss_feed(profile):
             f'<title>{saxutils.escape(episode["title"])}</title>',
             f'<link>{base_url}index.html</link>',
             f'<pubDate>{episode["pub_date"]}</pubDate>',
-            f'<description><![CDATA[{episode["description"]}]]></description>',
-            f'<itunes:summary><![CDATA[{episode["description"]}]]></itunes:summary>',
+            f'<description><![CDATA[{_cdata_safe(episode["description"])}]]></description>',
+            f'<itunes:summary><![CDATA[{_cdata_safe(episode["description"])}]]></itunes:summary>',
             f'<enclosure url="{saxutils.escape(episode["audio_url"], {chr(34): "&quot;"})}" '
             f'length="{episode["file_size"]}" type="audio/mpeg"/>',
             f'<guid isPermaLink="false">{saxutils.escape(episode["guid"])}</guid>',
@@ -1436,9 +1383,7 @@ def generate_show_rss_feed(profile):
     rss_lines.extend(['</channel>', '</rss>'])
 
     feed_path = show_dir(profile) / "feed.xml"
-    feed_path.parent.mkdir(parents=True, exist_ok=True)
-    with open(feed_path, 'w', encoding='utf-8') as f:
-        f.write('\n'.join(rss_lines))
+    atomic_write_text(feed_path, '\n'.join(rss_lines))
     print(f"✅ Generated RSS feed with {len(episodes)} episodes: {feed_path}")
     return str(feed_path)
 
@@ -1478,9 +1423,7 @@ track {saxutils.escape(t['track'])}, assessed {saxutils.escape(t['assessment_dat
 </html>
 """
     index_path = show_dir(profile) / "index.html"
-    index_path.parent.mkdir(parents=True, exist_ok=True)
-    with open(index_path, 'w', encoding='utf-8') as f:
-        f.write(html)
+    atomic_write_text(index_path, html)
     print(f"✅ Generated site index: {index_path}")
     return str(index_path)
 
@@ -1582,8 +1525,7 @@ def _generate_episode(profile_name, force=False, dry_run=False):
     # Persist script
     pdir.mkdir(parents=True, exist_ok=True)
     script_filename = str(pdir / f"podcast_script_{date_str}.txt")
-    with open(script_filename, "w", encoding="utf-8") as f:
-        f.write(f"# {profile['title']} — {date_str}\n\n{script}")
+    atomic_write_text(script_filename, f"# {profile['title']} — {date_str}\n\n{script}")
     print(f"💾 Saved script: {script_filename}")
 
     # Citations (the sourceIntegrity trail; also the dedup history)
