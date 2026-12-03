@@ -47,7 +47,10 @@ class _Resp:
 
 @pytest.fixture
 def kite_net(monkeypatch):
-    """Route requests.get to the fixtures; tests edit `routes` to break things."""
+    """Route sources.get_public to the fixtures; tests edit `routes` to break things.
+
+    get_public itself (SSRF guard, caps) is covered by test_sources.py.
+    """
     routes = {
         sources.KITE_INDEX_URL: INDEX,
         "https://news.kagi.com/ai.json": AI,
@@ -64,8 +67,13 @@ def kite_net(monkeypatch):
         # kite.kagi.com redirects; category files resolve against the final URL
         return _Resp(INDEX_URL if url == sources.KITE_INDEX_URL else url, payload)
 
-    monkeypatch.setattr(sources.requests, "get", fake_get)
+    monkeypatch.setattr(sources, "get_public", fake_get)
     return routes, calls
+
+
+def test_guard_refusal_degrades_like_any_fetch_failure(kite_net, monkeypatch):
+    monkeypatch.setattr(sources, "get_public", lambda url, **k: None)
+    assert sources.gather_kite_articles(_profile(kite=["AI"])) == []
 
 
 def _profile(**sources_block) -> dict:

@@ -204,3 +204,11 @@ class TestClusterAndRescore:
         cluster_and_rescore_corpus(articles, "Tech", client=client)
         assert articles[1]["_boosted_score"] == 60
         assert not articles[1].get("_cluster_suppressed")
+
+
+
+def test_cluster_call_turns_thinking_off():
+    client = _make_client([])
+    articles = [{"title": f"t{i}", "summary": "s", "ai_score": 5} for i in range(3)]
+    cluster_and_rescore_corpus(articles, "Tech", client=client)
+    assert client.messages.create.call_args.kwargs["thinking"] == {"type": "disabled"}
