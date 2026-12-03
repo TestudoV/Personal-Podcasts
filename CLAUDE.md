@@ -70,7 +70,7 @@ python episode_plan.py sample
 python -c "import sources, config_loader; print(len(sources.gather_feed_articles(config_loader.load_podcast_profile('sample'))))"
 ```
 
-**Note:** `tests/` is in `.gitignore`. Use `git add -f tests/` when committing test changes.
+**Note:** `tests/` is in `.gitignore`. Stage test changes with `git add -f tests/*.py tests/fixtures/` — a bare `git add -f tests/` also force-adds `tests/__pycache__/*.pyc`.
 
 ## Architecture
 
@@ -133,4 +133,4 @@ Treat API budget as a first-class constraint on every change.
 - Idempotent scripts where possible (`episode_exists_for_period` guards re-runs)
 - Refactor existing files rather than creating new ones
 - Keep dependencies minimal — check `requirements.txt` before adding anything
-- `tests/` is gitignored; use `git add -f tests/` to stage test files
+- `tests/` is gitignored; use `git add -f tests/*.py tests/fixtures/` (not bare `tests/`, which drags in `__pycache__`)
