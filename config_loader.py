@@ -9,11 +9,62 @@ strings are hard-coded in the pipeline.
 """
 
 import json
+import os
+import tempfile
 from functools import lru_cache
 from pathlib import Path
 
 CONFIG_DIR = Path(__file__).parent / "config"
 PROFILES_DIR = CONFIG_DIR / "profiles"
+
+# One switch for every Haiku role (ranking, clustering). Haiku 5.5 is 10x
+# cheaper than Haiku 4.5 ($0.10/$0.50 vs $1/$5 per MTok) — ported from the
+# Cariboo Signals move of every Haiku role to 5.5.
+HAIKU_MODEL = os.getenv("CLAUDE_HAIKU_MODEL", "claude-haiku-5-5")
+
+
+def thinking_off(model: str) -> dict:
+    """The lowest thinking setting `model` accepts, for small structured calls.
+
+    Haiku 5.5 and Sonnet 5 think when `thinking` is omitted, and thinking shares
+    `max_tokens` with the answer: a 600-token JSON call comes back empty. They
+    take {"type": "disabled"}; Sonnet 5.5 rejects that with a 400 and takes
+    {"type": "between_tools"}. Opus 5.5 cannot turn thinking off at all, so
+    never route a small call to it. Follow the model, never hard-code.
+    """
+    if model.startswith("claude-sonnet-5-5"):
+        return {"type": "between_tools"}
+    return {"type": "disabled"}
+
+
+def atomic_write_text(path, text: str, encoding: str = "utf-8") -> None:
+    """Write text via a sibling temp file + os.replace.
+
+    A crash mid-write would otherwise leave a truncated feed.xml or citations
+    file (the dedup history). os.replace is atomic within a filesystem, so a
+    reader sees either the old file or the new one.
+    """
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(dir=str(path.parent), prefix=f".{path.name}.", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding=encoding) as f:
+            f.write(text)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp_name, path)
+    except BaseException:
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass
+        raise
+
+
+def atomic_write_json(path, data, **dump_kwargs) -> None:
+    """json.dump to path atomically (indent=2 by default)."""
+    dump_kwargs.setdefault("indent", 2)
+    atomic_write_text(path, json.dumps(data, **dump_kwargs))
 
 
 @lru_cache(maxsize=1)
@@ -132,6 +183,8 @@ def message_text(response) -> str:
     Reasoning-capable models (e.g. claude-sonnet-5) may lead with a
     ThinkingBlock, so response.content[0] is not guaranteed to be a text block.
     Join every text block instead of indexing, which crashes on non-text leads.
+    A refusal is a 200 with no text block: this returns "" and every caller
+    treats "" as a failure (fallback scores, raw script), never as an answer.
     """
     return "".join(block.text for block in response.content if block.type == "text")
 

@@ -216,6 +216,18 @@ class TestRssFeed:
         assert 'enclosure url="https://example.test/shows/testshow/podcasts/podcast_audio_2026-07-05.mp3"' in xml
         assert 'length="12345"' in xml
 
+    def test_feed_survives_cdata_terminator_in_description(self, show_in_tmp):
+        """A "]]>" in a quoted headline must not end the CDATA and break the feed."""
+        import xml.etree.ElementTree as ET
+        profile = _profile()
+        self._write_episode(profile, "2026-07-05")
+        cit = pg.show_podcasts_dir(profile) / "citations_2026-07-05.json"
+        data = json.loads(cit.read_text())
+        data["episode"]["description"] = "<p>Headline with ]]> inside</p>"
+        cit.write_text(json.dumps(data))
+        root = ET.fromstring(open(pg.generate_show_rss_feed(profile)).read())
+        assert root.find("channel/item/description").text == "<p>Headline with ]]> inside</p>"
+
     def test_index_html_discloses_trace_and_contact(self, show_in_tmp):
         profile = _profile()
         self._write_episode(profile, "2026-07-05")
