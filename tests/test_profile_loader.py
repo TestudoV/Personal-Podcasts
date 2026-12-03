@@ -98,3 +98,28 @@ def test_list_profiles(tmp_path, monkeypatch):
     _write_profile(tmp_path, monkeypatch, "a", {"title": "A"})
     _write_profile(tmp_path, monkeypatch, "b", {"title": "B"})
     assert config_loader.list_podcast_profiles() == ["a", "b"]
+
+
+
+def test_thinking_off_follows_the_model():
+    import config_loader
+    assert config_loader.thinking_off("claude-haiku-5-5") == {"type": "disabled"}
+    assert config_loader.thinking_off("claude-sonnet-5") == {"type": "disabled"}
+    assert config_loader.thinking_off("claude-sonnet-5-5") == {"type": "between_tools"}
+
+
+def test_atomic_write_leaves_old_file_on_failure(tmp_path, monkeypatch):
+    import config_loader
+    target = tmp_path / "feed.xml"
+    target.write_text("old")
+
+    def boom(*a, **k):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(config_loader.os, "replace", boom)
+    try:
+        config_loader.atomic_write_text(target, "new")
+    except OSError:
+        pass
+    assert target.read_text() == "old"
+    assert [p.name for p in tmp_path.iterdir()] == ["feed.xml"]  # no .tmp left behind

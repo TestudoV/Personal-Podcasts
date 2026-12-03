@@ -19,7 +19,7 @@ import json
 import os
 from string import Template
 
-from config_loader import load_prompts_config, message_text
+from config_loader import HAIKU_MODEL, load_prompts_config, message_text, thinking_off
 from dedup_articles import (
     deduplicate_articles,
     cluster_and_rescore_corpus,
@@ -27,7 +27,7 @@ from dedup_articles import (
 )
 import cohere_enrichment
 
-SCORING_MODEL = os.getenv("CLAUDE_SCORING_MODEL", "claude-haiku-4-5-20251001")
+SCORING_MODEL = os.getenv("CLAUDE_SCORING_MODEL", HAIKU_MODEL)
 SCORING_BATCH_SIZE = 40      # articles per Haiku call — batch, don't loop
 SUMMARY_SNIPPET_CHARS = 120  # prompt compression: titles carry most signal
 EVOLVING_BOOST = 2           # developing stories get a bump over cold items
@@ -87,6 +87,7 @@ def _haiku_relevance_scores(articles, profile, client):
             response = client.messages.create(
                 model=SCORING_MODEL,
                 max_tokens=1500,
+                thinking=thinking_off(SCORING_MODEL),
                 messages=[{"role": "user", "content": prompt}],
             )
             usage = getattr(response, "usage", None)

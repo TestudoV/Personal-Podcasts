@@ -114,3 +114,25 @@ def test_failed_scoring_chunk_falls_back_locally():
     client.messages.create.side_effect = Exception("API down")
     scored = ranking.score_articles(_articles(), PROFILE, client=client)
     assert all(isinstance(a["ai_score"], int) for a in scored)
+
+
+
+def test_haiku_scoring_turns_thinking_off_and_defaults_to_haiku_5_5():
+    """Haiku 5.5 thinks unless told not to, and thinking eats max_tokens."""
+    client = _scoring_client({0: 5, 1: 5, 2: 5})
+    ranking.score_articles(_articles(), PROFILE, client=client)
+    kwargs = client.messages.create.call_args.kwargs
+    assert kwargs["thinking"] == {"type": "disabled"}
+    import os
+    if not (os.getenv("CLAUDE_SCORING_MODEL") or os.getenv("CLAUDE_HAIKU_MODEL")):
+        assert kwargs["model"] == "claude-haiku-5-5"
+
+
+def test_refusal_with_no_text_falls_back_to_local_scores():
+    """A refusal is a 200 with no text block: score locally, don't crash."""
+    response = MagicMock()
+    response.content = []
+    client = MagicMock()
+    client.messages.create.return_value = response
+    scored = ranking.score_articles(_articles(), PROFILE, client=client)
+    assert scored[0]["ai_score"] > scored[2]["ai_score"]

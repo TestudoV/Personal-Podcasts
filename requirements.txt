@@ -1,4 +1,4 @@
-anthropic>=0.40.0
+anthropic>=0.60.0,<1.0.0  # `thinking` kwarg (Haiku 5.5 thinks unless disabled)
 openai>=1.0.0
 cohere>=5.0.0
 azure-cognitiveservices-speech>=1.37.0
