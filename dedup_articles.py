@@ -17,7 +17,7 @@ from datetime import datetime, timedelta
 from difflib import SequenceMatcher
 from pathlib import Path
 
-from config_loader import HAIKU_MODEL, message_text, thinking_off
+from config_loader import HAIKU_MODEL, message_text, parse_json_object, small_call_params
 import cohere_enrichment
 
 # Default kept for single-show callers/tests; multi-show callers pass podcasts_dir.
@@ -231,8 +231,8 @@ def cluster_and_rescore_corpus(articles, topic_label, client=None, model=None):
             response = client.messages.create(
                 model=model,
                 max_tokens=600,
-                thinking=thinking_off(model),
                 messages=[{"role": "user", "content": prompt}],
+                **small_call_params(model),
             )
             usage = getattr(response, "usage", None)
             print(f"  [api] story clustering: {len(articles)} articles, "
@@ -240,8 +240,8 @@ def cluster_and_rescore_corpus(articles, topic_label, client=None, model=None):
                   f"output_tokens={getattr(usage, 'output_tokens', '?')}")
             raw = message_text(response).strip()
             if not raw:
-                raise ValueError("empty response from API")
-            data = json.loads(raw)
+                raise ValueError(f"empty response (stop_reason={getattr(response, 'stop_reason', '?')})")
+            data = parse_json_object(raw)
             clusters = data.get("clusters", [])
             last_exc = None
             break

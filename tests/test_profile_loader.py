@@ -101,11 +101,11 @@ def test_list_profiles(tmp_path, monkeypatch):
 
 
 
-def test_thinking_off_follows_the_model():
+def test_small_call_params_follows_the_model():
     import config_loader
-    assert config_loader.thinking_off("claude-haiku-5-5") == {"type": "disabled"}
-    assert config_loader.thinking_off("claude-sonnet-5") == {"type": "disabled"}
-    assert config_loader.thinking_off("claude-sonnet-5-5") == {"type": "between_tools"}
+    assert config_loader.small_call_params("claude-haiku-5-5") == {"thinking": {"type": "disabled"}}
+    assert config_loader.small_call_params("claude-sonnet-5") == {"thinking": {"type": "disabled"}}
+    assert config_loader.small_call_params("claude-sonnet-5-5") == {"thinking": {"type": "between_tools"}}
 
 
 def test_atomic_write_leaves_old_file_on_failure(tmp_path, monkeypatch):
