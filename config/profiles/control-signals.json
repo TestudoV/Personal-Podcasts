@@ -1,0 +1,63 @@
+{
+  "owner": "TestudoV",
+  "title": "Control Signals",
+  "tagline": "A weekly AI-generated deep dive into industrial automation, controls and functional safety",
+  "sources": {
+    "rss": [],
+    "keywords": [
+      "industrial automation PLC PROFINET",
+      "functional safety IEC 61508 IEC 61511",
+      "warehouse logistics automation robotics",
+      "OT cybersecurity industrial control systems"
+    ],
+    "kite": [
+      "Technology",
+      "Cybersecurity",
+      "Energy",
+      "AI"
+    ]
+  },
+  "scope": "global",
+  "region_hint": "",
+  "cadence": "dialog",
+  "depth": "deep_dive",
+  "length_minutes": 15,
+  "schedule": "weekly",
+  "schedule_day": "sunday",
+  "search": {
+    "brave": false,
+    "kagi": false
+  },
+  "voices": "cariboo_signals",
+  "psa": false,
+  "base_url": "https://testudov.github.io/Personal-Podcasts/shows/control-signals/",
+  "author": "German",
+  "language": "en-us",
+  "categories": [
+    "Technology",
+    "Science"
+  ],
+  "email": "testudox@gmail.com",
+  "trace": {
+    "producer_url": "https://testudov.github.io/Personal-Podcasts/",
+    "community": "Personal use / industrial controls and safety engineers",
+    "ai_generated": true,
+    "ai_role": "primary",
+    "ai_tools": [
+      "Claude",
+      "OpenAI TTS"
+    ],
+    "track": "B",
+    "disqualified": false,
+    "scores": {
+      "transparency": 4,
+      "sourceIntegrity": 2,
+      "displacement": 1,
+      "consentAttribution": 2,
+      "benefitFlow": 2,
+      "accountability": 2
+    },
+    "assessment_date": "2026-12-05",
+    "assessed_by": "self"
+  }
+}
